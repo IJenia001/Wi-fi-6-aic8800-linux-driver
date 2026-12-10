@@ -15,7 +15,9 @@ AIC8800/AIC8800D80 USB Wi-Fi 6 adapters identified in the Windows INF files.
 
 ## Project Overview
 
-The AIC8800 Linux Driver supports USB Wi-Fi adapters based on the AIC8800/AIC8800D80 chipsets. A clean module build has been verified with Linux 7.0 and 7.2.6 headers. Hardware operation still depends on the adapter and its firmware and should be checked on the target system.
+The AIC8800 Linux Driver supports USB Wi-Fi adapters based on the AIC8800/AIC8800D80 chipsets. A clean module build has been verified with Linux 7.0, 7.2.6, and 7.3 headers. Hardware operation still depends on the adapter and its firmware and should be checked on the target system.
+
+Linux 7.3 changed the cfg80211 management-frame and station-probe callbacks: the kernel assigns the cookie, and `probe_client` is now `probe_peer`. The driver follows those signatures from 7.3 onward and keeps the previous ones on older kernels.
 
 ## Features
 
@@ -83,6 +85,11 @@ sudo apt install build-essential dkms linux-headers-$(uname -r)
    ```
 
    Check the registration with `dkms status`.
+
+   Secure Boot rejects the modules until the DKMS signing key is enrolled.
+   `sudo make install` asks for a one-time MOK password when that key is
+   missing. Reboot, confirm **Enroll MOK** on the blue screen, and enter
+   that password. It is not your login password.
 
 3. To verify both modules are loaded, run:
 

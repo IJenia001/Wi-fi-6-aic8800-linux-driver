@@ -3475,7 +3475,12 @@ void apm_probe_sta_work_process(struct work_struct *work)
 	   spin_unlock_bh(&rwnx_vif->rwnx_hw->cb_lock);
 
        printk("sta %pM found = %d\n", mac, found);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+       if(found)
+               cfg80211_probe_status(rwnx_vif->ndev, mac, (u64)rwnx_vif->sta_probe.probe_id, -1, 1, 0, false, GFP_ATOMIC);
+       else
+               cfg80211_probe_status(rwnx_vif->ndev, mac, (u64)rwnx_vif->sta_probe.probe_id, -1, 0, 0, false, GFP_ATOMIC);
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0)
        if(found)
                cfg80211_probe_status(rwnx_vif->ndev, mac, (u64)rwnx_vif->sta_probe.probe_id, 1, 0, false, GFP_ATOMIC);
        else
@@ -3942,14 +3947,22 @@ static int rwnx_cfg80211_set_monitor_channel(struct wiphy *wiphy,
  * @probe_client: probe an associated client, must return a cookie that it
  *	later passes to cfg80211_probe_status().
  */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+int rwnx_cfg80211_probe_client(struct wiphy *wiphy, struct net_device *dev,
+            const u8 *peer, u64 cookie)
+#else
 int rwnx_cfg80211_probe_client(struct wiphy *wiphy, struct net_device *dev,
             const u8 *peer, u64 *cookie)
+#endif
 {
     //struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
     struct rwnx_vif *vif = netdev_priv(dev);
     struct rwnx_sta *sta = NULL;
 
     RWNX_DBG(RWNX_FN_ENTRY_STR);
+
+    if (!peer)
+            return -EINVAL;
 
     if((RWNX_VIF_TYPE(vif) != NL80211_IFTYPE_AP) && (RWNX_VIF_TYPE(vif) != NL80211_IFTYPE_P2P_GO) &&
             (RWNX_VIF_TYPE(vif) != NL80211_IFTYPE_AP_VLAN))
@@ -3967,9 +3980,12 @@ int rwnx_cfg80211_probe_client(struct wiphy *wiphy, struct net_device *dev,
 
 
     memcpy(vif->sta_probe.sta_mac_addr, peer, 6);
-    queue_work(vif->sta_probe.apmprobesta_wq, &vif->sta_probe.apmprobestaWork);
-
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+    vif->sta_probe.probe_id = cookie;
+#else
     *cookie = vif->sta_probe.probe_id;
+#endif
+    queue_work(vif->sta_probe.apmprobesta_wq, &vif->sta_probe.apmprobestaWork);
 
     return 0;
 }
@@ -4237,8 +4253,15 @@ rwnx_cfg80211_remain_on_channel_(struct wiphy *wiphy,
     /* If no error, keep all the information for handling of end of procedure */
     if (error == 0) {
 
-        /* Set the cookie value */
-        *cookie = (u64)(rwnx_hw->roc_cookie_cnt);
+        /* Kernel 7.3 passes the cookie in. Older kernels expect us to assign it. */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+        if (!mgmt_roc_flag)
+            rwnx_hw->roc_cookie_cnt = *cookie;
+        else
+            *cookie = rwnx_hw->roc_cookie_cnt;
+#else
+        *cookie = rwnx_hw->roc_cookie_cnt;
+#endif
         if(roc_cfm.status) {
             // failed to roc
             rwnx_hw->roc_elem = NULL;
@@ -4268,7 +4291,10 @@ rwnx_cfg80211_remain_on_channel(struct wiphy *wiphy,
                             #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 8, 0)
                                 enum nl80211_channel_type channel_type,
                             #endif
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+                                unsigned int duration, u64 cookie,
+                                const u8 *rx_addr
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)
                                 unsigned int duration, u64 *cookie,
                                 const u8 *rx_addr
 #else
@@ -4276,6 +4302,9 @@ rwnx_cfg80211_remain_on_channel(struct wiphy *wiphy,
 #endif
                                 )
 {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+	u64 cookie_storage = cookie;
+#endif
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)
 	(void)rx_addr;
 #endif
@@ -4289,7 +4318,11 @@ rwnx_cfg80211_remain_on_channel(struct wiphy *wiphy,
                             #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 8, 0)
                                 channel_type,
                             #endif
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+                                duration, &cookie_storage, false);
+#else
                                 duration, cookie, false);
+#endif
 }
 
 /**
@@ -4463,7 +4496,11 @@ struct ieee80211_channel *rwnx_cfg80211_get_channel(struct wiphy *wiphy)
 /**
  * @mgmt_tx: Transmit a management frame.
  */
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+static int rwnx_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
+                                 struct cfg80211_mgmt_tx_params *params,
+                                 u64 cookie)
+#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
 static int rwnx_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
                                  struct cfg80211_mgmt_tx_params *params,
                                  u64 *cookie)
@@ -4480,6 +4517,14 @@ static int rwnx_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
                                  u64 *cookie)
 #endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0) */
 {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+    u64 cookie_storage = cookie;
+    u64 *cookiep = &cookie_storage;
+    bool cookie_from_cfg = true;
+#else
+    u64 *cookiep = cookie;
+    bool cookie_from_cfg = false;
+#endif
     struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 6, 0))
     struct rwnx_vif *rwnx_vif = netdev_priv(dev);
@@ -4587,7 +4632,7 @@ static int rwnx_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
 
 send_frame:
     #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
-    return rwnx_start_mgmt_xmit(rwnx_vif, rwnx_sta, params, offchan, cookie);
+    return rwnx_start_mgmt_xmit(rwnx_vif, rwnx_sta, params, offchan, cookiep, cookie_from_cfg);
     #else
     return rwnx_start_mgmt_xmit(rwnx_vif, rwnx_sta, channel, offchan, wait, buf, len, no_cck, dont_wait_for_ack, cookie);
     #endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0) */
@@ -5761,7 +5806,11 @@ static struct cfg80211_ops rwnx_cfg80211_ops = {
     .change_beacon = rwnx_cfg80211_change_beacon,
     .stop_ap = rwnx_cfg80211_stop_ap,
     .set_monitor_channel = rwnx_cfg80211_set_monitor_channel,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+    .probe_peer = rwnx_cfg80211_probe_client,
+#else
     .probe_client = rwnx_cfg80211_probe_client,
+#endif
 //    .mgmt_frame_register = rwnx_cfg80211_mgmt_frame_register,
     .set_wiphy_params = rwnx_cfg80211_set_wiphy_params,
     .set_txq_params = rwnx_cfg80211_set_txq_params,
