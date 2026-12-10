@@ -25,8 +25,8 @@ install:
 	@if [ "$(KVER)" = "$$(uname -r)" ]; then modprobe -r aic_zlp_quirk aic8800_fdrv aic_load_fw 2>/dev/null || true; fi
 	@dkms remove -m $(DKMS_PACKAGE) -v $(DKMS_VERSION) --all >/dev/null 2>&1 || true
 	dkms add --force "$(CURDIR)"
-	dkms install -m $(DKMS_PACKAGE) -v $(DKMS_VERSION) -k "$(KVER)" --modprobe-on-install
-	@if [ "$(KVER)" = "$$(uname -r)" ]; then modprobe aic_load_fw && modprobe aic8800_fdrv && modprobe aic_zlp_quirk; fi
+	dkms install -m $(DKMS_PACKAGE) -v $(DKMS_VERSION) -k "$(KVER)"
+	@bash ./load_installed_modules.sh "$(KVER)"
 
 # Uninstall the driver using the uninstall script
 uninstall:

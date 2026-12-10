@@ -128,6 +128,7 @@ struct rwnx_sw_txhdr {
     struct rwnx_amsdu amsdu;
 #endif
 	u32 need_cfm;
+    u64 mgmt_cookie;
     struct sk_buff *skb;
 
     size_t map_len;
@@ -157,7 +158,7 @@ netdev_tx_t rwnx_start_xmit(struct sk_buff *skb, struct net_device *dev);
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
 int rwnx_start_mgmt_xmit(struct rwnx_vif *vif, struct rwnx_sta *sta,
                          struct cfg80211_mgmt_tx_params *params, bool offchan,
-                         u64 *cookie);
+                         u64 *cookie, bool cookie_from_cfg);
 #else
 int rwnx_start_mgmt_xmit(struct rwnx_vif *vif, struct rwnx_sta *sta,
                          struct ieee80211_channel *channel, bool offchan,
